@@ -27,6 +27,32 @@ class MenuItemsTable
         return $reserved > 0 ? "{$reserved} porsi sudah disisihkan untuk pesanan booking yang belum disajikan. " : '';
     }
 
+    /**
+     * The sum behind the badge, so the owner can see why the number moved (or did not) without asking.
+     */
+    private static function stockBreakdown(MenuItem $record): string
+    {
+        if ($record->stock === null || $record->stock_counted_at === null) {
+            return 'Stok tidak dibatasi, jadi tidak ada yang dipotong. Isi lewat Atur stok supaya setiap pesanan mengurangi sisa.';
+        }
+
+        $stock = app(MenuStockService::class);
+        $left = $stock->remainingFor($record) ?? 0;
+        $reserved = $stock->reservedFor($record);
+        $sold = max(0, $record->stock - $left - $reserved);
+
+        return sprintf(
+            'Diisi %d porsi pada %s. Terjual %d, disisihkan untuk pesanan booking %d, sisa %d. '
+            .'Pesanan saat booking memotong stok ketika tamu memesan, bukan ketika membayar. '
+            .'Pesanan lewat Layanan Tambahan tidak memotong stok. Habis berarti menu tidak muncul di QR, form booking, dan walk-in.',
+            $record->stock,
+            $record->stock_counted_at->translatedFormat('j M Y H.i'),
+            $sold,
+            $reserved,
+            $left,
+        );
+    }
+
     public static function stockLabel(?int $left): string
     {
         return match (true) {
@@ -51,7 +77,7 @@ class MenuItemsTable
                     ->label('Sisa stok')
                     ->state(fn (MenuItem $record): string => self::stockLabel(once(fn () => app(MenuStockService::class)->remaining())[$record->id] ?? null))
                     ->badge()
-                    ->tooltip('Habis berarti menu tidak muncul di QR, form booking, dan walk-in.')
+                    ->tooltip(fn (MenuItem $record): string => self::stockBreakdown($record))
                     ->color(fn (string $state): string => match ($state) {
                         'Habis' => 'danger',
                         'Tidak dibatasi' => 'gray',
