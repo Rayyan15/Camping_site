@@ -10,6 +10,7 @@ use App\Models\Booking;
 use App\Models\BookingUnit;
 use App\Models\Order;
 use App\Models\Unit;
+use App\Models\UnitType;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -104,6 +105,66 @@ class BookingRescheduleService
     }
 
     /**
+     * Moves every unit line to a free unit of another type on the same dates. Not counted against the
+     * reschedule limit and no H-7 rule: the stay itself does not move, only the tent.
+     *
+     * @throws BookingRescheduleException
+     */
+    public function changeUnitType(Booking $booking, int $unitTypeId, bool $allowPriceIncrease = false, ?int $actorId = null): RescheduleResult
+    {
+        return DB::transaction(function () use ($booking, $unitTypeId, $allowPriceIncrease, $actorId) {
+            $locked = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== BookingStatus::Paid) {
+                throw BookingRescheduleException::notEligibleStatus();
+            }
+
+            if ($this->refunds->hasOpenRequest($locked)) {
+                throw BookingRescheduleException::refundPending();
+            }
+
+            $lines = $locked->bookingUnits()->with('unit.unitType')->get();
+            $type = UnitType::findOrFail($unitTypeId);
+
+            if ($lines->every(fn (BookingUnit $line) => $line->unit->unit_type_id === $type->id)) {
+                throw BookingRescheduleException::sameUnitType();
+            }
+
+            if ($locked->guests > $lines->count() * ($type->capacity + $type->max_extra_guests)) {
+                throw BookingRescheduleException::tooManyGuests();
+            }
+
+            $checkIn = $locked->check_in->toDateString();
+            $checkOut = $locked->check_out->toDateString();
+            $unitIds = $this->lockAndChooseUnits($locked, $lines, $checkIn, $checkOut, $type->id);
+            $newTotal = $this->repriceLines($locked, $lines, $unitIds, $checkIn, $checkOut, $this->pricing->nightsBetween($checkIn, $checkOut));
+            $difference = $newTotal - $locked->total;
+
+            if ($difference > 0 && ! $allowPriceIncrease) {
+                throw BookingRescheduleException::priceIncreased($difference);
+            }
+
+            $this->claimNights($locked->bookingUnits()->get());
+
+            $oldTotal = $locked->total;
+            $locked->update([
+                'subtotal' => $newTotal,
+                'total' => $newTotal,
+                'reschedule_credit' => max(0, $locked->paid_amount - $newTotal),
+            ]);
+
+            $this->audit->record($locked, BookingAuditTrail::ACTION_CHANGED_UNIT_TYPE, $actorId, [
+                'from_unit_ids' => $lines->pluck('unit_id')->all(),
+                'to_unit_ids' => array_values($unitIds),
+                'from_total' => $oldTotal,
+                'to_total' => $newTotal,
+            ]);
+
+            return new RescheduleResult($locked, $difference);
+        });
+    }
+
+    /**
      * @throws BookingRescheduleException
      */
     private function assertEligible(Booking $booking): void
@@ -137,7 +198,7 @@ class BookingRescheduleService
      *
      * @throws BookingRescheduleException
      */
-    private function lockAndChooseUnits(Booking $booking, Collection $lines, string $checkIn, string $checkOut): array
+    private function lockAndChooseUnits(Booking $booking, Collection $lines, string $checkIn, string $checkOut, ?int $unitTypeId = null): array
     {
         Unit::whereIn('id', $lines->pluck('unit_id'))->lockForUpdate()->get();
 
@@ -145,11 +206,12 @@ class BookingRescheduleService
 
         foreach ($lines as $line) {
             $own = $line->unit;
-            $ownIsFree = $own->status === Unit::STATUS_ACTIVE && $own->isFreeBetween($checkIn, $checkOut, $booking->id);
+            $ownIsFree = ($unitTypeId === null || $own->unit_type_id === $unitTypeId)
+                && $own->status === Unit::STATUS_ACTIVE && $own->isFreeBetween($checkIn, $checkOut, $booking->id);
 
             $chosen[$line->id] = $ownIsFree
                 ? $own->id
-                : $this->findReplacement($booking, $line, $lines, $chosen, $checkIn, $checkOut)->id;
+                : $this->findReplacement($booking, $line, $lines, $chosen, $checkIn, $checkOut, $unitTypeId)->id;
         }
 
         return $chosen;
@@ -161,11 +223,11 @@ class BookingRescheduleService
      *
      * @throws BookingRescheduleException
      */
-    private function findReplacement(Booking $booking, BookingUnit $line, Collection $lines, array $chosen, string $checkIn, string $checkOut): Unit
+    private function findReplacement(Booking $booking, BookingUnit $line, Collection $lines, array $chosen, string $checkIn, string $checkOut, ?int $unitTypeId = null): Unit
     {
         $otherLinesUnits = $lines->where('id', '!=', $line->id)->pluck('unit_id')->all();
 
-        return Unit::where('unit_type_id', $line->unit->unit_type_id)
+        return Unit::where('unit_type_id', $unitTypeId ?? $line->unit->unit_type_id)
             ->where('status', Unit::STATUS_ACTIVE)
             ->whereNotIn('id', array_merge($chosen, $otherLinesUnits))
             ->freeBetween($checkIn, $checkOut, $booking->id)

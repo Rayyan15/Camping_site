@@ -47,4 +47,14 @@ class BookingRescheduleException extends RuntimeException
     {
         return new self('Ada pesanan makanan yang jatuh di luar tanggal baru. Hubungi admin untuk mengatur ulang pesanan sebelum memindah jadwal.');
     }
+
+    public static function sameUnitType(): self
+    {
+        return new self('Booking ini sudah memakai tipe tenda tersebut.');
+    }
+
+    public static function tooManyGuests(): self
+    {
+        return new self('Jumlah tamu melebihi kapasitas tipe tenda baru.');
+    }
 }

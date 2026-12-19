@@ -231,6 +231,50 @@ class BookingRescheduleTest extends TestCase
         $this->assertSame(4, BookingUnitNight::where('unit_id', $unit->id)->count());
     }
 
+    private function bellType(int $weekday): Unit
+    {
+        $bell = UnitType::create(['name' => 'Bell', 'slug' => 'bell', 'capacity' => 4, 'base_price_weekday' => $weekday, 'base_price_weekend' => $weekday]);
+
+        return Unit::create(['unit_type_id' => $bell->id, 'code' => 'BEL-01', 'status' => Unit::STATUS_ACTIVE]);
+    }
+
+    public function test_unit_type_changes_on_the_same_dates_and_leaves_other_bookings_alone(): void
+    {
+        $dome = $this->unit('DOM-01');
+        $other = $this->paidBooking($this->unit('DOM-02'));
+        $bell = $this->bellType(400000);
+        $booking = $this->paidBooking($dome);
+
+        $result = $this->service()->changeUnitType($booking, $bell->unit_type_id);
+
+        $booking->refresh();
+        $this->assertSame(-200000, $result->priceDifference);
+        $this->assertSame($bell->id, $booking->bookingUnits()->first()->unit_id);
+        $this->assertSame($this->monday->toDateString(), $booking->check_in->toDateString());
+        $this->assertSame(800000, $booking->total);
+        $this->assertSame(200000, $booking->reschedule_credit);
+        $this->assertSame(0, $booking->reschedule_count);
+        $this->assertSame(0, BookingUnitNight::where('unit_id', $dome->id)->count());
+        $this->assertSame(2, BookingUnitNight::where('unit_id', $bell->id)->count());
+        $this->assertSame(1000000, $other->refresh()->total);
+    }
+
+    public function test_unit_type_change_is_refused_when_pricier_or_full(): void
+    {
+        $booking = $this->paidBooking($this->unit('DOM-01'));
+        $bell = $this->bellType(900000);
+
+        try {
+            $this->service()->changeUnitType($booking, $bell->unit_type_id);
+            $this->fail('A pricier type must need staff approval.');
+        } catch (BookingRescheduleException) {
+        }
+
+        $this->paidBooking($bell);
+        $this->expectException(BookingRescheduleException::class);
+        $this->service()->changeUnitType($booking, $bell->unit_type_id, true);
+    }
+
     public function test_pending_booking_cannot_be_rescheduled(): void
     {
         $booking = $this->paidBooking($this->unit('DOM-01'));

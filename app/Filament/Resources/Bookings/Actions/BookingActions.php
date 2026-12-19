@@ -14,6 +14,7 @@ use App\Filament\Resources\Payments\Actions\TransferProofActions;
 use App\Models\Addon;
 use App\Models\Booking;
 use App\Models\Payment;
+use App\Models\UnitType;
 use App\Services\BookingAddonService;
 use App\Services\BookingBilling;
 use App\Services\BookingRescheduleService;
@@ -217,6 +218,45 @@ class BookingActions
                 }
 
                 Notification::make()->title('Jadwal booking diubah')->body(self::rescheduleSummary($result->priceDifference))->success()->send();
+                self::refreshPage($livewire);
+            });
+    }
+
+    public static function changeUnitType(): Action
+    {
+        return Action::make('changeUnitType')
+            ->label('Ganti tipe tenda')
+            ->icon('heroicon-o-arrows-right-left')
+            ->color('gray')
+            ->authorize('reschedule')
+            ->visible(fn (Booking $record): bool => $record->status === BookingStatus::Paid)
+            ->modalHeading('Ganti tipe tenda')
+            ->modalDescription('Tanggal tetap. Semua tenda di booking ini pindah ke tipe baru dan harga dihitung ulang oleh sistem. Tidak memakai jatah jadwal ulang.')
+            ->modalSubmitActionLabel('Ganti tipe')
+            ->schema([
+                Select::make('unit_type_id')
+                    ->label('Tipe tenda baru')
+                    ->options(fn (): array => UnitType::orderBy('name')->pluck('name', 'id')->all())
+                    ->required(),
+                Toggle::make('accept_price_increase')
+                    ->label('Terima selisih harga bila lebih mahal')
+                    ->helperText('Booking tetap Lunas, selisih ditagih lewat Catat pembayaran. Bila harga turun, kelebihan bayar dicatat untuk refund manual.'),
+            ])
+            ->action(function (array $data, Booking $record, Component $livewire): void {
+                try {
+                    $result = app(BookingRescheduleService::class)->changeUnitType(
+                        $record,
+                        (int) $data['unit_type_id'],
+                        (bool) ($data['accept_price_increase'] ?? false),
+                        Auth::id(),
+                    );
+                } catch (BookingRescheduleException $e) {
+                    Notification::make()->title('Tipe tenda tidak diganti')->body($e->getMessage())->danger()->send();
+
+                    return;
+                }
+
+                Notification::make()->title('Tipe tenda diganti')->body(self::rescheduleSummary($result->priceDifference))->success()->send();
                 self::refreshPage($livewire);
             });
     }

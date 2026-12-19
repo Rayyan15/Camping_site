@@ -14,6 +14,8 @@ class BookingAuditTrail
 
     public const ACTION_RESCHEDULED = 'rescheduled';
 
+    public const ACTION_CHANGED_UNIT_TYPE = 'changed_unit_type';
+
     public const ACTION_REVIEW_MOVED_UNIT = 'review_moved_unit';
 
     public const ACTION_REVIEW_CANCELLED_FULL_REFUND = 'review_cancelled_full_refund';

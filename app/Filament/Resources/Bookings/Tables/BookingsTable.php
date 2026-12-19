@@ -112,6 +112,7 @@ class BookingsTable
                 BookingActions::reactivate(),
                 BookingActions::recordPayment(),
                 BookingActions::reschedule(),
+                BookingActions::changeUnitType(),
                 BookingActions::resolveReview(),
                 EditAction::make(),
             ])
