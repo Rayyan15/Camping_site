@@ -230,13 +230,20 @@ class BookingActions
             ->color('gray')
             ->authorize('reschedule')
             ->visible(fn (Booking $record): bool => $record->status === BookingStatus::Paid)
-            ->modalHeading('Ganti tipe tenda')
-            ->modalDescription('Tanggal tetap. Semua tenda di booking ini pindah ke tipe baru dan harga dihitung ulang oleh sistem. Tidak memakai jatah jadwal ulang.')
+            ->modalHeading('Ganti tipe atau jumlah tenda')
+            ->modalDescription('Tanggal tetap. Semua tenda di booking ini pindah ke tipe baru, jumlahnya bisa ditambah atau dikurangi, dan harga dihitung ulang oleh sistem. Tidak memakai jatah jadwal ulang.')
             ->modalSubmitActionLabel('Ganti tipe')
             ->schema([
                 Select::make('unit_type_id')
                     ->label('Tipe tenda baru')
                     ->options(fn (): array => UnitType::orderBy('name')->pluck('name', 'id')->all())
+                    ->required(),
+                TextInput::make('unit_count')
+                    ->label('Jumlah tenda')
+                    ->integer()
+                    ->minValue(1)
+                    ->maxValue((int) config('booking.max_units_per_booking'))
+                    ->default(fn (Booking $record): int => $record->bookingUnits()->count())
                     ->required(),
                 Toggle::make('accept_price_increase')
                     ->label('Terima selisih harga bila lebih mahal')
@@ -249,6 +256,7 @@ class BookingActions
                         (int) $data['unit_type_id'],
                         (bool) ($data['accept_price_increase'] ?? false),
                         Auth::id(),
+                        (int) $data['unit_count'],
                     );
                 } catch (BookingRescheduleException $e) {
                     Notification::make()->title('Tipe tenda tidak diganti')->body($e->getMessage())->danger()->send();

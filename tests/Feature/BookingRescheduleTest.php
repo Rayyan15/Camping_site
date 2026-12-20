@@ -275,6 +275,46 @@ class BookingRescheduleTest extends TestCase
         $this->service()->changeUnitType($booking, $bell->unit_type_id, true);
     }
 
+    public function test_tent_count_grows_onto_distinct_free_units_and_shrinks_back(): void
+    {
+        $dome = $this->unit('DOM-01');
+        $bell = $this->bellType(400000);
+        $secondBell = Unit::create(['unit_type_id' => $bell->unit_type_id, 'code' => 'BEL-02', 'status' => Unit::STATUS_ACTIVE]);
+        $booking = $this->paidBooking($dome);
+        $booking->update(['subtotal' => 1050000, 'total' => 1050000, 'paid_amount' => 1050000]);
+
+        $result = $this->service()->changeUnitType($booking, $bell->unit_type_id, true, null, 2);
+
+        $units = $booking->bookingUnits()->pluck('unit_id')->sort()->values()->all();
+        $this->assertSame([$bell->id, $secondBell->id], $units);
+        $this->assertSame(1650000, $booking->refresh()->total);
+        $this->assertSame(600000, $result->priceDifference);
+        $this->assertSame(0, BookingUnitNight::where('unit_id', $dome->id)->count());
+        $this->assertSame(4, BookingUnitNight::whereIn('unit_id', $units)->count());
+
+        $this->service()->changeUnitType($booking, $bell->unit_type_id, false, null, 1);
+
+        $this->assertSame(1, $booking->bookingUnits()->count());
+        $this->assertSame(850000, $booking->refresh()->total);
+        $this->assertSame(2, BookingUnitNight::count());
+    }
+
+    public function test_tent_count_beyond_free_units_changes_nothing(): void
+    {
+        $dome = $this->unit('DOM-01');
+        $booking = $this->paidBooking($dome);
+
+        try {
+            $this->service()->changeUnitType($booking, $this->type->id, true, null, 2);
+            $this->fail('Only one Dome exists.');
+        } catch (BookingRescheduleException) {
+        }
+
+        $this->assertSame(1, $booking->bookingUnits()->count());
+        $this->assertSame(1000000, $booking->refresh()->total);
+        $this->assertSame(2, BookingUnitNight::count());
+    }
+
     public function test_pending_booking_cannot_be_rescheduled(): void
     {
         $booking = $this->paidBooking($this->unit('DOM-01'));

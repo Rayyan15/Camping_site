@@ -57,4 +57,9 @@ class BookingRescheduleException extends RuntimeException
     {
         return new self('Jumlah tamu melebihi kapasitas tipe tenda baru.');
     }
+
+    public static function invalidUnitCount(int $max): self
+    {
+        return new self(__('Jumlah tenda harus 1 sampai :max.', ['max' => $max]));
+    }
 }

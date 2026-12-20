@@ -8,6 +8,7 @@ use App\Exceptions\BookingRescheduleException;
 use App\Exceptions\UnitUnavailableException;
 use App\Models\Booking;
 use App\Models\BookingUnit;
+use App\Models\BookingUnitNight;
 use App\Models\Order;
 use App\Models\Unit;
 use App\Models\UnitType;
@@ -110,9 +111,9 @@ class BookingRescheduleService
      *
      * @throws BookingRescheduleException
      */
-    public function changeUnitType(Booking $booking, int $unitTypeId, bool $allowPriceIncrease = false, ?int $actorId = null): RescheduleResult
+    public function changeUnitType(Booking $booking, int $unitTypeId, bool $allowPriceIncrease = false, ?int $actorId = null, ?int $unitCount = null): RescheduleResult
     {
-        return DB::transaction(function () use ($booking, $unitTypeId, $allowPriceIncrease, $actorId) {
+        return DB::transaction(function () use ($booking, $unitTypeId, $allowPriceIncrease, $actorId, $unitCount) {
             $locked = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
 
             if ($locked->status !== BookingStatus::Paid) {
@@ -125,19 +126,29 @@ class BookingRescheduleService
 
             $lines = $locked->bookingUnits()->with('unit.unitType')->get();
             $type = UnitType::findOrFail($unitTypeId);
+            $unitCount ??= $lines->count();
+            $fromUnitIds = $lines->pluck('unit_id')->all();
 
-            if ($lines->every(fn (BookingUnit $line) => $line->unit->unit_type_id === $type->id)) {
+            if ($unitCount < 1 || $unitCount > (int) config('booking.max_units_per_booking')) {
+                throw BookingRescheduleException::invalidUnitCount((int) config('booking.max_units_per_booking'));
+            }
+
+            if ($unitCount === $lines->count() && $lines->every(fn (BookingUnit $line) => $line->unit->unit_type_id === $type->id)) {
                 throw BookingRescheduleException::sameUnitType();
             }
 
-            if ($locked->guests > $lines->count() * ($type->capacity + $type->max_extra_guests)) {
+            if ($locked->guests > $unitCount * ($type->capacity + $type->max_extra_guests)) {
                 throw BookingRescheduleException::tooManyGuests();
             }
+
+            // Food is what the subtotal holds beyond units and add-ons, so measure it before lines are added or dropped.
+            $foodTotal = $this->foodTotal($locked, $lines);
+            $lines = $this->resizeLines($lines, $unitCount);
 
             $checkIn = $locked->check_in->toDateString();
             $checkOut = $locked->check_out->toDateString();
             $unitIds = $this->lockAndChooseUnits($locked, $lines, $checkIn, $checkOut, $type->id);
-            $newTotal = $this->repriceLines($locked, $lines, $unitIds, $checkIn, $checkOut, $this->pricing->nightsBetween($checkIn, $checkOut));
+            $newTotal = $this->repriceLines($locked, $lines, $unitIds, $checkIn, $checkOut, $this->pricing->nightsBetween($checkIn, $checkOut), $foodTotal);
             $difference = $newTotal - $locked->total;
 
             if ($difference > 0 && ! $allowPriceIncrease) {
@@ -154,7 +165,7 @@ class BookingRescheduleService
             ]);
 
             $this->audit->record($locked, BookingAuditTrail::ACTION_CHANGED_UNIT_TYPE, $actorId, [
-                'from_unit_ids' => $lines->pluck('unit_id')->all(),
+                'from_unit_ids' => $fromUnitIds,
                 'to_unit_ids' => array_values($unitIds),
                 'from_total' => $oldTotal,
                 'to_total' => $newTotal,
@@ -162,6 +173,32 @@ class BookingRescheduleService
 
             return new RescheduleResult($locked, $difference);
         });
+    }
+
+    /**
+     * Drops lines beyond the wanted count, releasing their nights, or adds copies of the first line. A copy
+     * starts on the first line's unit; lockAndChooseUnits then gives it a unit of its own.
+     *
+     * @param  Collection<int, BookingUnit>  $lines
+     * @return Collection<int, BookingUnit>
+     */
+    private function resizeLines(Collection $lines, int $unitCount): Collection
+    {
+        foreach ($lines->slice($unitCount) as $extra) {
+            BookingUnitNight::where('booking_unit_id', $extra->id)->delete();
+            $extra->delete();
+        }
+
+        $lines = $lines->take($unitCount)->values();
+        $template = $lines->first();
+
+        while ($lines->count() < $unitCount) {
+            $copy = $template->replicate();
+            $copy->save();
+            $lines->push($copy->load('unit.unitType'));
+        }
+
+        return $lines;
     }
 
     /**
@@ -206,7 +243,8 @@ class BookingRescheduleService
 
         foreach ($lines as $line) {
             $own = $line->unit;
-            $ownIsFree = ($unitTypeId === null || $own->unit_type_id === $unitTypeId)
+            $ownIsFree = ! in_array($own->id, $chosen, true)
+                && ($unitTypeId === null || $own->unit_type_id === $unitTypeId)
                 && $own->status === Unit::STATUS_ACTIVE && $own->isFreeBetween($checkIn, $checkOut, $booking->id);
 
             $chosen[$line->id] = $ownIsFree
@@ -243,10 +281,10 @@ class BookingRescheduleService
      * @param  Collection<int, BookingUnit>  $lines
      * @param  array<int, int>  $unitIds  line id => unit id
      */
-    private function repriceLines(Booking $booking, Collection $lines, array $unitIds, string $checkIn, string $checkOut, int $nights): int
+    private function repriceLines(Booking $booking, Collection $lines, array $unitIds, string $checkIn, string $checkOut, int $nights, ?int $foodTotal = null): int
     {
         $addons = $booking->addons()->with('addon')->get();
-        $foodTotal = max(0, $booking->subtotal - (int) $lines->sum('subtotal') - (int) $addons->sum('subtotal'));
+        $foodTotal ??= $this->foodTotal($booking, $lines);
 
         $unitTotal = 0;
 
@@ -275,6 +313,14 @@ class BookingRescheduleService
         }
 
         return $unitTotal + $addonTotal + $foodTotal;
+    }
+
+    /**
+     * @param  Collection<int, BookingUnit>  $lines
+     */
+    private function foodTotal(Booking $booking, Collection $lines): int
+    {
+        return max(0, $booking->subtotal - (int) $lines->sum('subtotal') - (int) $booking->addons()->sum('subtotal'));
     }
 
     /**
