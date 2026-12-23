@@ -15,6 +15,7 @@ use App\Models\Addon;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\UnitType;
+use App\Models\User;
 use App\Services\BookingAddonService;
 use App\Services\BookingBilling;
 use App\Services\BookingRescheduleService;
@@ -192,8 +193,10 @@ class BookingActions
             ->authorize('reschedule')
             ->visible(fn (Booking $record): bool => $record->status === BookingStatus::Paid)
             ->modalHeading('Jadwal ulang booking')
-            ->modalDescription(fn (Booking $record): string => app(BookingRescheduleService::class)->blockedReason($record)
-                ?? 'Satu kali per booking, paling lambat '.config('booking.reschedule.min_days_before_check_in').' hari sebelum check-in. Harga dihitung ulang oleh sistem.')
+            ->modalDescription(fn (Booking $record): string => app(BookingRescheduleService::class)->blockedReason($record, Auth::user())
+                ?? (Auth::user()?->hasRole(User::ROLE_OWNER)
+                    ? 'Satu kali per booking. Sebagai owner, Anda bisa memindah kapan saja sebelum check-in. Harga dihitung ulang oleh sistem.'
+                    : 'Satu kali per booking, paling lambat '.config('booking.reschedule.min_days_before_check_in').' hari sebelum check-in. Harga dihitung ulang oleh sistem.'))
             ->modalSubmitActionLabel('Pindahkan jadwal')
             ->schema([
                 DatePicker::make('check_in')->label('Check-in baru')->native(false)->minDate(today())->required(),

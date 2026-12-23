@@ -12,6 +12,7 @@ use App\Models\BookingUnitNight;
 use App\Models\Order;
 use App\Models\Unit;
 use App\Models\UnitType;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -32,10 +33,10 @@ class BookingRescheduleService
     /**
      * Why this booking cannot be rescheduled right now, or null when it can.
      */
-    public function blockedReason(Booking $booking): ?string
+    public function blockedReason(Booking $booking, ?User $actor = null): ?string
     {
         try {
-            $this->assertEligible($booking);
+            $this->assertEligible($booking, $actor);
         } catch (BookingRescheduleException $e) {
             return $e->getMessage();
         }
@@ -56,7 +57,7 @@ class BookingRescheduleService
         return DB::transaction(function () use ($booking, $checkIn, $checkOut, $allowPriceIncrease, $actorId) {
             $locked = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
 
-            $this->assertEligible($locked);
+            $this->assertEligible($locked, $actorId !== null ? User::find($actorId) : null);
 
             if ($locked->check_in->toDateString() === $checkIn && $locked->check_out->toDateString() === $checkOut) {
                 throw BookingRescheduleException::sameDates();
@@ -204,7 +205,7 @@ class BookingRescheduleService
     /**
      * @throws BookingRescheduleException
      */
-    private function assertEligible(Booking $booking): void
+    private function assertEligible(Booking $booking, ?User $actor = null): void
     {
         if ($booking->status !== BookingStatus::Paid) {
             throw BookingRescheduleException::notEligibleStatus();
@@ -217,7 +218,8 @@ class BookingRescheduleService
         $minDays = (int) config('booking.reschedule.min_days_before_check_in');
         $daysLeft = (int) now()->startOfDay()->diffInDays($booking->check_in->copy()->startOfDay(), false);
 
-        if ($daysLeft < $minDays) {
+        // The owner asked to move late bookings himself (23 Dec 2026); guests and other staff keep the H-7 rule.
+        if ($daysLeft < $minDays && ! $actor?->hasRole(User::ROLE_OWNER)) {
             throw BookingRescheduleException::tooLate($minDays);
         }
 

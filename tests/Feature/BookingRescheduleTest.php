@@ -172,6 +172,29 @@ class BookingRescheduleTest extends TestCase
         $this->service()->reschedule($booking, $newIn, $newOut);
     }
 
+    public function test_owner_may_reschedule_inside_seven_days_but_front_office_may_not(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $owner = User::factory()->create();
+        $owner->assignRole(User::ROLE_OWNER);
+        $frontOffice = User::factory()->create();
+        $frontOffice->assignRole(User::ROLE_FRONT_OFFICE);
+        $booking = $this->paidBooking($this->unit('DOM-01'), CarbonImmutable::today()->addDays(2));
+        $newIn = CarbonImmutable::today()->addDays(3);
+
+        $this->assertNotNull($this->service()->blockedReason($booking, $frontOffice));
+        $this->assertNull($this->service()->blockedReason($booking, $owner));
+
+        try {
+            $this->service()->reschedule($booking, $newIn->toDateString(), $newIn->addDays(2)->toDateString(), true, $frontOffice->id);
+            $this->fail('Front office must keep the H-7 rule.');
+        } catch (BookingRescheduleException) {
+        }
+
+        $this->service()->reschedule($booking, $newIn->toDateString(), $newIn->addDays(2)->toDateString(), true, $owner->id);
+        $this->assertSame($newIn->toDateString(), $booking->refresh()->check_in->toDateString());
+    }
+
     public function test_exactly_seven_days_before_check_in_is_still_allowed(): void
     {
         $booking = $this->paidBooking($this->unit('DOM-01'), CarbonImmutable::today()->addDays(7));
