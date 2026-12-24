@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Enums\BookingStatus;
 use App\Events\BookingRescheduled;
 use App\Exceptions\BookingRescheduleException;
+use App\Filament\Resources\Bookings\Pages\EditBooking;
 use App\Filament\Resources\Bookings\Pages\ListBookings;
+use App\Filament\Resources\MenuItems\Pages\EditMenuItem;
 use App\Mail\RescheduleConfirmed;
 use App\Models\ActivityLog;
 use App\Models\Booking;
@@ -246,6 +248,47 @@ class BookingRescheduleTest extends TestCase
         $menu->delete();
         $this->assertNull(MenuItem::find($menu->id));
         $this->assertNotNull(MenuItem::withTrashed()->find($menu->id));
+    }
+
+    public function test_developer_buttons_work_in_the_panel_and_stay_hidden_from_the_owner(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $owner = User::create(['name' => 'Own', 'email' => 'own@example.test', 'password' => 'secret-pass-123', 'is_active' => true]);
+        $owner->assignRole(User::ROLE_OWNER);
+        $developer = User::create(['name' => 'Dev', 'email' => 'dev@example.test', 'password' => 'secret-pass-123', 'is_active' => true]);
+        $developer->assignRole([User::ROLE_OWNER, User::ROLE_DEVELOPER]);
+        $booking = $this->paidBooking($this->unit('DOM-01'));
+
+        Livewire::actingAs($owner)->test(ListBookings::class)
+            ->assertTableActionHidden('setPrice', $booking);
+
+        Livewire::actingAs($developer)->test(ListBookings::class)
+            ->callTableAction('setPrice', $booking, ['total' => 1050000, 'reason' => 'harga awal'])
+            ->assertHasNoTableActionErrors();
+        $this->assertSame(1050000, $booking->refresh()->total);
+
+        $booking->update(['reschedule_count' => 1]);
+        [$newIn, $newOut] = $this->nextWeekStay();
+        Livewire::actingAs($developer)->test(ListBookings::class)
+            ->callTableAction('reschedule', $booking, ['check_in' => $newIn, 'check_out' => $newOut])
+            ->assertHasNoTableActionErrors();
+        $this->assertSame($newIn, $booking->refresh()->check_in->toDateString());
+
+        $booking->update(['status' => BookingStatus::Cancelled]);
+        BookingUnitNight::query()->delete();
+        $edit = EditBooking::class;
+        Livewire::actingAs($owner)->test($edit, ['record' => $booking->id])
+            ->assertActionHidden('reopen');
+        Livewire::actingAs($developer)->test($edit, ['record' => $booking->id])
+            ->callAction('reopen', ['reason' => 'salah batal'])
+            ->assertHasNoActionErrors();
+        $this->assertSame(BookingStatus::Paid, $booking->refresh()->status);
+
+        $category = MenuCategory::create(['name' => 'Arsip']);
+        $menu = MenuItem::create(['category_id' => $category->id, 'name' => 'Kopi', 'price' => 10000, 'is_available' => true]);
+        Livewire::actingAs($developer)->test(EditMenuItem::class, ['record' => $menu->id])
+            ->callAction('delete');
+        $this->assertSoftDeleted($menu);
     }
 
     public function test_exactly_seven_days_before_check_in_is_still_allowed(): void
