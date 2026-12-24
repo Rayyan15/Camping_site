@@ -122,7 +122,7 @@ class MenuItemsTable
             ->toolbarActions([DeleteBulkAction::make()])
             // Sold dishes cannot be picked for delete; see MenuItem::canBeDeleted.
             ->modifyQueryUsing(fn ($query) => $query->withExists('orderItems'))
-            ->checkIfRecordIsSelectableUsing(fn (MenuItem $record): bool => $record->canBeDeleted())
+            ->checkIfRecordIsSelectableUsing(fn (MenuItem $record): bool => $record->canBeDeleted() || (bool) auth()->user()?->isDeveloper())
             // Urutan restarts at 1 in every category; the category chips on the list page keep that readable.
             ->defaultSort(fn ($query) => $query->orderBy('category_id')->orderBy('sort_order'))
             // Guests see items ordered by sort_order inside each category, so dragging here sets that order.

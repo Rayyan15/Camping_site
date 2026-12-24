@@ -6,10 +6,14 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Storage;
 
 class MenuItem extends Model
 {
+    // Sold dishes are archived, not erased, so order history and reports keep their names and prices.
+    use SoftDeletes;
+
     protected $fillable = [
         'category_id', 'name', 'description',
         'price', 'photo', 'is_available', 'stock', 'stock_counted_at', 'sort_order',

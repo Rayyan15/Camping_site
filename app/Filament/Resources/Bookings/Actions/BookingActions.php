@@ -10,6 +10,7 @@ use App\Exceptions\BookingReviewException;
 use App\Exceptions\InvalidBookingTransitionException;
 use App\Exceptions\PaymentException;
 use App\Exceptions\RefundException;
+use App\Exceptions\UnitUnavailableException;
 use App\Filament\Resources\Payments\Actions\TransferProofActions;
 use App\Models\Addon;
 use App\Models\Booking;
@@ -19,6 +20,7 @@ use App\Models\User;
 use App\Services\BookingAddonService;
 use App\Services\BookingBilling;
 use App\Services\BookingPriceService;
+use App\Services\BookingReopenService;
 use App\Services\BookingRescheduleService;
 use App\Services\BookingReviewService;
 use App\Services\BookingStatusTransition;
@@ -195,6 +197,7 @@ class BookingActions
             ->visible(fn (Booking $record): bool => $record->status === BookingStatus::Paid)
             ->modalHeading('Jadwal ulang booking')
             ->modalDescription(fn (Booking $record): string => app(BookingRescheduleService::class)->blockedReason($record, Auth::user())
+                ?? (Auth::user()?->isDeveloper() ? 'Akun developer: tanpa batas jumlah pindah dan tanpa aturan H-7. Harga dihitung ulang oleh sistem.' : null)
                 ?? (Auth::user()?->hasRole(User::ROLE_OWNER)
                     ? 'Satu kali per booking. Sebagai owner, Anda bisa memindah kapan saja sebelum check-in. Harga dihitung ulang oleh sistem.'
                     : 'Satu kali per booking, paling lambat '.config('booking.reschedule.min_days_before_check_in').' hari sebelum check-in. Harga dihitung ulang oleh sistem.'))
@@ -306,6 +309,34 @@ class BookingActions
                 }
 
                 Notification::make()->title('Harga booking diubah')->success()->send();
+                self::refreshPage($livewire);
+            });
+    }
+
+    public static function reopen(): Action
+    {
+        return Action::make('reopen')
+            ->label('Buka lagi booking')
+            ->icon('heroicon-o-arrow-uturn-left')
+            ->color('gray')
+            ->visible(fn (Booking $record): bool => (bool) Auth::user()?->isDeveloper()
+                && in_array($record->status, [BookingStatus::Cancelled, BookingStatus::Expired, BookingStatus::Refunded], true))
+            ->modalHeading('Buka lagi booking')
+            ->modalDescription('Booking kembali Lunas di tenda dan tanggal yang sama, bila tenda masih kosong. Cek total dan sisa tagihan sesudahnya, lalu atur harga bila perlu. Pesanan makanan yang sudah dilepas tidak ikut kembali.')
+            ->modalSubmitActionLabel('Buka lagi')
+            ->schema([
+                Textarea::make('reason')->label('Alasan')->required(),
+            ])
+            ->action(function (array $data, Booking $record, Component $livewire): void {
+                try {
+                    app(BookingReopenService::class)->reopen($record, (string) $data['reason'], Auth::id());
+                } catch (InvalidArgumentException|UnitUnavailableException $e) {
+                    Notification::make()->title('Booking tidak dibuka')->body($e->getMessage())->danger()->send();
+
+                    return;
+                }
+
+                Notification::make()->title('Booking dibuka lagi')->success()->send();
                 self::refreshPage($livewire);
             });
     }

@@ -26,7 +26,7 @@ class OrderItem extends Model
     /** @return BelongsTo<MenuItem, $this> */
     public function menuItem(): BelongsTo
     {
-        return $this->belongsTo(MenuItem::class);
+        return $this->belongsTo(MenuItem::class)->withTrashed();
     }
 
     public function subtotal(): int

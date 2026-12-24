@@ -38,7 +38,7 @@ class StoreBookingRequest extends FormRequest
             'addons' => ['nullable', 'array'],
             'addons.*' => ['integer', 'min:1', 'max:'.config('booking.max_addon_quantity')],
             'preorder' => ['nullable', 'array'],
-            'preorder.*.menu_item_id' => ['required', 'integer', Rule::exists('menu_items', 'id')->where('is_available', true)],
+            'preorder.*.menu_item_id' => ['required', 'integer', Rule::exists('menu_items', 'id')->where('is_available', true)->whereNull('deleted_at')],
             'preorder.*.qty' => ['required', 'integer', 'min:1', 'max:'.config('booking.max_preorder_quantity')],
             'preorder.*.serve_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:check_in', 'before:check_out'],
             'preorder.*.serve_time' => ['required', Rule::in(config('booking.serve_times'))],

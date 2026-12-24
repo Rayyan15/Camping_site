@@ -15,7 +15,8 @@ class EditMenuItem extends EditRecord
     {
         return [
             // A dish that was sold is turned off with Tersedia instead, so its sales stay in bills and reports.
-            DeleteAction::make()->visible(fn (MenuItem $record): bool => $record->canBeDeleted()),
+            // The developer may still archive it; soft delete keeps the history intact.
+            DeleteAction::make()->visible(fn (MenuItem $record): bool => $record->canBeDeleted() || (bool) auth()->user()?->isDeveloper()),
         ];
     }
 }

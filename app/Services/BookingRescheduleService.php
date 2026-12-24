@@ -212,7 +212,8 @@ class BookingRescheduleService
             throw BookingRescheduleException::notEligibleStatus();
         }
 
-        if ($booking->reschedule_count >= (int) config('booking.reschedule.max_times')) {
+        // The developer account repairs cases the one-move rule cannot, such as a second move the owner approved.
+        if ($booking->reschedule_count >= (int) config('booking.reschedule.max_times') && ! $actor?->isDeveloper()) {
             throw BookingRescheduleException::alreadyUsed();
         }
 

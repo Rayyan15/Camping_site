@@ -51,7 +51,7 @@ class StoreQrOrderRequest extends FormRequest
             'customer_phone' => ['nullable', 'string', 'regex:/^[0-9+\s-]{8,20}$/'],
             'payment_choice' => ['required', Rule::in($this->allowedPaymentChoices())],
             'items' => ['required', 'array', 'min:1', 'max:'.self::MAX_LINES],
-            'items.*.menu_item_id' => ['required', 'integer', 'distinct', Rule::exists('menu_items', 'id')->where('is_available', true)],
+            'items.*.menu_item_id' => ['required', 'integer', 'distinct', Rule::exists('menu_items', 'id')->where('is_available', true)->whereNull('deleted_at')],
             'items.*.qty' => ['required', 'integer', 'between:1,'.self::MAX_QTY],
             'items.*.notes' => ['nullable', 'string', 'max:'.self::MAX_NOTE_LENGTH],
         ];

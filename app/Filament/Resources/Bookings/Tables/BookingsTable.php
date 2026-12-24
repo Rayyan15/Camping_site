@@ -114,6 +114,7 @@ class BookingsTable
                 BookingActions::reschedule(),
                 BookingActions::changeUnitType(),
                 BookingActions::setPrice(),
+                BookingActions::reopen(),
                 BookingActions::resolveReview(),
                 EditAction::make(),
             ])

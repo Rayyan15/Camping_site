@@ -11,10 +11,13 @@ use App\Models\ActivityLog;
 use App\Models\Booking;
 use App\Models\BookingUnitNight;
 use App\Models\Customer;
+use App\Models\MenuCategory;
+use App\Models\MenuItem;
 use App\Models\Unit;
 use App\Models\UnitType;
 use App\Models\User;
 use App\Services\BookingPriceService;
+use App\Services\BookingReopenService;
 use App\Services\BookingRescheduleService;
 use App\Services\BookingService;
 use Carbon\CarbonImmutable;
@@ -219,6 +222,30 @@ class BookingRescheduleTest extends TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         app(BookingPriceService::class)->setTotal($booking, 900000, ' ', $developer->id);
+    }
+
+    public function test_developer_moves_twice_reopens_and_archives_sold_menus(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $developer = User::factory()->create();
+        $developer->assignRole([User::ROLE_OWNER, User::ROLE_DEVELOPER]);
+        $booking = $this->paidBooking($this->unit('DOM-01'));
+        $booking->update(['reschedule_count' => 1]);
+
+        $this->assertNotNull($this->service()->blockedReason($booking));
+        $this->assertNull($this->service()->blockedReason($booking, $developer));
+
+        $booking->update(['status' => BookingStatus::Cancelled]);
+        BookingUnitNight::query()->delete();
+        app(BookingReopenService::class)->reopen($booking, 'salah batal', $developer->id);
+        $this->assertSame(BookingStatus::Paid, $booking->refresh()->status);
+        $this->assertSame(2, BookingUnitNight::count());
+
+        $category = MenuCategory::create(['name' => 'Arsip']);
+        $menu = MenuItem::create(['category_id' => $category->id, 'name' => 'Kopi', 'price' => 10000, 'is_available' => true]);
+        $menu->delete();
+        $this->assertNull(MenuItem::find($menu->id));
+        $this->assertNotNull(MenuItem::withTrashed()->find($menu->id));
     }
 
     public function test_exactly_seven_days_before_check_in_is_still_allowed(): void
