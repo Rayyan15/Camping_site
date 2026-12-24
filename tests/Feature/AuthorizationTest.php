@@ -213,7 +213,7 @@ class AuthorizationTest extends TestCase
         $this->assertTrue($finance->fresh()->hasRole(User::ROLE_FRONT_OFFICE));
         $this->assertFalse($finance->fresh()->hasRole(User::ROLE_OWNER));
         $this->assertSame(0, Role::whereIn('name', $legacyRoles)->count());
-        $this->assertSame(count(User::PANEL_ROLES), Role::count());
+        $this->assertSame(count(User::PANEL_ROLES) + 1, Role::count());
     }
 
     public function test_seeder_creates_no_accounts_in_production(): void

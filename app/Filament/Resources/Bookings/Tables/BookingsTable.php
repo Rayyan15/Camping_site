@@ -113,6 +113,7 @@ class BookingsTable
                 BookingActions::recordPayment(),
                 BookingActions::reschedule(),
                 BookingActions::changeUnitType(),
+                BookingActions::setPrice(),
                 BookingActions::resolveReview(),
                 EditAction::make(),
             ])

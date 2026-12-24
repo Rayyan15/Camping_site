@@ -47,6 +47,7 @@ class EditBooking extends EditRecord
             BookingActions::recordPayment(),
             BookingActions::reschedule(),
             BookingActions::changeUnitType(),
+            BookingActions::setPrice(),
             BookingActions::changeAddons(),
             BookingActions::resolveReview(),
         ];

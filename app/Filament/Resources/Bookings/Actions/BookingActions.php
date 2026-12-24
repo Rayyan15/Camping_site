@@ -18,6 +18,7 @@ use App\Models\UnitType;
 use App\Models\User;
 use App\Services\BookingAddonService;
 use App\Services\BookingBilling;
+use App\Services\BookingPriceService;
 use App\Services\BookingRescheduleService;
 use App\Services\BookingReviewService;
 use App\Services\BookingStatusTransition;
@@ -268,6 +269,43 @@ class BookingActions
                 }
 
                 Notification::make()->title('Tipe tenda diganti')->body(self::rescheduleSummary($result->priceDifference))->success()->send();
+                self::refreshPage($livewire);
+            });
+    }
+
+    public static function setPrice(): Action
+    {
+        return Action::make('setPrice')
+            ->label('Atur harga')
+            ->icon('heroicon-o-currency-dollar')
+            ->color('gray')
+            ->visible(fn (Booking $record): bool => (bool) Auth::user()?->isDeveloper()
+                && in_array($record->status, [BookingStatus::PendingPayment, BookingStatus::Paid, BookingStatus::CheckedIn, BookingStatus::CheckedOut, BookingStatus::NeedsReview], true))
+            ->modalHeading('Atur total booking')
+            ->modalDescription(fn (Booking $record): string => 'Total sekarang Rp '.number_format($record->total, 0, ',', '.').', sudah dibayar Rp '.number_format($record->paid_amount, 0, ',', '.').'. Sisa tagihan dan kelebihan bayar dihitung ulang dari total baru. Perubahan tercatat di riwayat.')
+            ->modalSubmitActionLabel('Simpan harga')
+            ->fillForm(fn (Booking $record): array => ['total' => $record->total])
+            ->schema([
+                TextInput::make('total')
+                    ->label('Total baru (Rp)')
+                    ->integer()
+                    ->minValue(0)
+                    ->required(),
+                Textarea::make('reason')
+                    ->label('Alasan')
+                    ->placeholder('Contoh: owner minta harga tetap seperti awal')
+                    ->required(),
+            ])
+            ->action(function (array $data, Booking $record, Component $livewire): void {
+                try {
+                    app(BookingPriceService::class)->setTotal($record, (int) $data['total'], (string) $data['reason'], Auth::id());
+                } catch (InvalidArgumentException $e) {
+                    Notification::make()->title('Harga tidak diubah')->body($e->getMessage())->danger()->send();
+
+                    return;
+                }
+
+                Notification::make()->title('Harga booking diubah')->success()->send();
                 self::refreshPage($livewire);
             });
     }

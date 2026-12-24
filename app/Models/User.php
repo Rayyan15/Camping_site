@@ -25,6 +25,9 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
 
     public const ROLE_OWNER = 'owner';
 
+    /** Held next to owner by the developer account; unlocks repair tools the owner does not get. */
+    public const ROLE_DEVELOPER = 'developer';
+
     public const ROLE_FRONT_OFFICE = 'operator_fo';
 
     public const ROLE_CASHIER = 'operator_kasir';
@@ -66,6 +69,11 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     public function canAccessPanel(Panel $panel): bool
     {
         return $this->is_active && $this->hasAnyRole(self::PANEL_ROLES);
+    }
+
+    public function isDeveloper(): bool
+    {
+        return $this->hasRole(self::ROLE_DEVELOPER);
     }
 
     public function isOwner(): bool

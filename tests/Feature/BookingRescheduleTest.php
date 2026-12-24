@@ -14,6 +14,7 @@ use App\Models\Customer;
 use App\Models\Unit;
 use App\Models\UnitType;
 use App\Models\User;
+use App\Services\BookingPriceService;
 use App\Services\BookingRescheduleService;
 use App\Services\BookingService;
 use Carbon\CarbonImmutable;
@@ -195,6 +196,29 @@ class BookingRescheduleTest extends TestCase
 
         $this->service()->reschedule($booking, $newIn->toDateString(), $newIn->addDays(2)->toDateString(), true, $owner->id);
         $this->assertSame($newIn->toDateString(), $booking->refresh()->check_in->toDateString());
+    }
+
+    public function test_only_the_developer_sets_a_price_by_hand_and_it_is_logged(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $owner = User::factory()->create();
+        $owner->assignRole(User::ROLE_OWNER);
+        $developer = User::factory()->create();
+        $developer->assignRole([User::ROLE_OWNER, User::ROLE_DEVELOPER]);
+        $booking = $this->paidBooking($this->unit('DOM-01'));
+
+        $this->assertFalse($owner->isDeveloper());
+        $this->assertTrue($developer->isDeveloper() && $developer->isOwner());
+
+        app(BookingPriceService::class)->setTotal($booking, 700000, 'harga khusus', $developer->id);
+
+        $booking->refresh();
+        $this->assertSame(700000, $booking->total);
+        $this->assertSame(300000, $booking->reschedule_credit);
+        $this->assertSame(1, ActivityLog::where('action', 'price_set')->where('subject_id', $booking->id)->count());
+
+        $this->expectException(\InvalidArgumentException::class);
+        app(BookingPriceService::class)->setTotal($booking, 900000, ' ', $developer->id);
     }
 
     public function test_exactly_seven_days_before_check_in_is_still_allowed(): void

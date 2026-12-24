@@ -37,7 +37,8 @@ class UserAccountService
             }
 
             $user->update($attributes);
-            $user->syncRoles($role);
+            // The developer role is not in the panel's role picker, so editing the account must not drop it.
+            $user->syncRoles($user->isDeveloper() ? [$role, User::ROLE_DEVELOPER] : $role);
 
             return $user;
         });

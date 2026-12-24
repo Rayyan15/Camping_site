@@ -50,6 +50,8 @@ return [
     'roles' => [
         'owner' => '*',
 
+        'developer' => '*',
+
         'operator_fo' => [
             'resources' => [
                 'booking' => ['view_any', 'view', 'create', 'update'],
