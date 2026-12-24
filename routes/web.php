@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\NotificationPulseController;
 use App\Http\Controllers\Admin\PaymentProofController;
 use App\Http\Controllers\Admin\ReportExportController;
 use App\Http\Controllers\LocaleController;
@@ -50,6 +51,10 @@ Route::post('/webhook/payment', [PaymentWebhookController::class, 'handle'])->na
 if (app()->environment('local') && config('payment.gateway') === 'fake') {
     require __DIR__.'/dev.php';
 }
+
+Route::get('/admin/notifikasi/terbaru', NotificationPulseController::class)
+    ->middleware([AuthenticateActiveUser::class, EnsureOwnerHasTwoFactor::class])
+    ->name('admin.notifications.pulse');
 
 Route::get('/admin/pembayaran/{payment}/bukti', PaymentProofController::class)
     ->middleware([AuthenticateActiveUser::class, EnsureOwnerHasTwoFactor::class])

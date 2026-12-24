@@ -36,6 +36,8 @@ class AdminPanelProvider extends PanelProvider
             ->login(Login::class)
             ->profile()
             ->databaseNotifications()
+            // Matches the sound poll, so the bell already lists what just rang.
+            ->databaseNotificationsPolling('10s')
             ->multiFactorAuthentication(
                 [AppAuthentication::make()->recoverable()],
                 isRequired: true,
@@ -51,7 +53,8 @@ class AdminPanelProvider extends PanelProvider
             // Same body face as the public site, served from the build instead of a font CDN.
             ->font('Plus Jakarta Sans', provider: LocalFontProvider::class)
             ->favicon(asset('favicon-32.png'))
-            ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, fn (): string => view('filament.language-switch')->render().view('filament.theme-toggle')->render())
+            ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, fn (): string => view('filament.language-switch')->render().view('filament.notification-sound-toggle')->render().view('filament.theme-toggle')->render())
+            ->renderHook(PanelsRenderHook::BODY_END, fn (): string => auth()->check() ? view('filament.notification-sound')->render() : '')
             ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => view('filament.brand-tokens')->render().view('filament.panel-chrome')->render())
             ->sidebarCollapsibleOnDesktop()
             // Brand forest as the only accent, and a forest-tinted neutral as gray so every surface shares one hue.

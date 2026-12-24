@@ -10,6 +10,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentReviewReason;
 use App\Enums\PaymentStatus;
 use App\Events\BookingNeedsReview;
+use App\Events\BookingPaid;
 use App\Exceptions\InvalidPaymentAmountException;
 use App\Exceptions\InvalidPaymentSignatureException;
 use App\Exceptions\ManualPaymentException;
@@ -409,6 +410,7 @@ class PaymentService
         $booking->paid_amount += $applied;
 
         $enteredReview = false;
+        $wasPaid = $booking->status === BookingStatus::Paid;
 
         if ($booking->paid_amount >= $due) {
             $booking->status = $this->statusForFullPayment($booking);
@@ -423,6 +425,10 @@ class PaymentService
 
         if ($enteredReview) {
             BookingNeedsReview::dispatch($booking);
+        }
+
+        if (! $wasPaid && $booking->status === BookingStatus::Paid) {
+            BookingPaid::dispatch($booking);
         }
 
         return $amount - $applied;
