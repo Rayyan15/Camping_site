@@ -97,10 +97,10 @@ class BookingRescheduleTest extends TestCase
 
         $booking->refresh();
         $this->assertSame($newIn, $booking->check_in->toDateString());
-        $this->assertSame(500000, $booking->total);
+        $this->assertSame(1000000, $booking->total);
         $this->assertSame(1, $booking->reschedule_count);
         $this->assertSame(500000, (int) $booking->bookingUnits()->sum('subtotal'));
-        $this->assertSame(500000, $booking->reschedule_credit);
+        $this->assertSame(0, $booking->reschedule_credit);
         Event::assertDispatched(BookingRescheduled::class);
     }
 
@@ -134,7 +134,7 @@ class BookingRescheduleTest extends TestCase
         $this->assertSame(BookingStatus::Paid, $booking->status);
     }
 
-    public function test_cheaper_dates_record_the_overpayment_for_manual_refund(): void
+    public function test_cheaper_dates_keep_the_original_price(): void
     {
         $friday = $this->monday->next('Friday');
         $booking = $this->paidBooking($this->unit('DOM-01'), $friday);
@@ -143,8 +143,10 @@ class BookingRescheduleTest extends TestCase
 
         $result = $this->service()->reschedule($booking, $newIn, $newOut);
 
-        $this->assertSame(-400000, $result->priceDifference);
-        $this->assertSame(400000, $booking->refresh()->reschedule_credit);
+        $this->assertSame(0, $result->priceDifference);
+        $booking->refresh();
+        $this->assertSame(1400000, $booking->total);
+        $this->assertSame(0, $booking->reschedule_credit);
     }
 
     public function test_second_reschedule_is_refused(): void

@@ -67,8 +67,9 @@ class BookingRescheduleService
             $unitIds = $this->lockAndChooseUnits($locked, $lines, $checkIn, $checkOut);
 
             $nights = $this->pricing->nightsBetween($checkIn, $checkOut);
-            $newSubtotal = $this->repriceLines($locked, $lines, $unitIds, $checkIn, $checkOut, $nights);
-            $newTotal = $newSubtotal;
+            // The owner keeps the higher price when a move lands on cheaper dates (24 Dec 2026): no credit, no refund.
+            $newSubtotal = max($locked->subtotal, $this->repriceLines($locked, $lines, $unitIds, $checkIn, $checkOut, $nights));
+            $newTotal = max($locked->total, $newSubtotal);
             $difference = $newTotal - $locked->total;
 
             if ($difference > 0 && ! $allowPriceIncrease) {
